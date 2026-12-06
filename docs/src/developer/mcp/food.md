@@ -27,6 +27,14 @@ The `sparky_manage_food` tool supports the following actions:
 - `sparky_search_foods` takes the same `sort` and `used_only` and returns `times_used` and `last_used` on every food (0 and null when not logged), plus `usage_window_days` and `used_count` (matches logged in the window) next to `total_count`.
 - An exact search with `used_only` that finds nothing says no food of that name was logged lately, instead of listing close matches.
 
+### `lookup_food_nutrition`
+
+- **Description:** Looks up a food's nutrition before it is created or logged. Unless `provider_type` names a source, it searches SparkyFitness's own database first (an exact name, then a partial one) and then the user's active external food providers, their default one first (OpenFoodFacts is always included). The reply gives the best match (serving size, energy, macros, the available serving units, and its `ID` when the food is already saved or its `External ID` when it came from a provider) and up to five alternatives. For a provider match it adds a note with a ready-to-copy `log_external_food` call. When no verified match exists it says so and does not invent values.
+- **Parameters:**
+  - `food_name` (string): The food to look up (1-200 characters).
+  - `provider_type` (string, optional): Search only this source and skip the cascade: `internal` for SparkyFitness's own database, or an external provider such as `usda`, `openfoodfacts` or `yazio`. With `internal`, a miss ends the search.
+- **USDA names:** With `provider_type: "usda"`, send a name unchanged when it has only letters, numbers, spaces, commas, periods, apostrophes and `%`, and no `AND`, `OR` or `NOT` in capitals. Otherwise wrap the whole name in double quotes and write any `"` inside it as `\"`, because USDA reads those characters and words as search syntax.
+
 ### `list_frequent_foods`
 
 - **Description:** The saved foods the user logged most, with counts and the last date (Quick Add foods are not listed).
@@ -102,6 +110,59 @@ The `sparky_manage_food` tool supports the following actions:
   - `is_quick_food` (boolean, optional, default `false`): **Quick Add** — mirrors the web and mobile "Quick Add (don't save to my food list for future use)" checkbox. The food is logged to the diary but excluded from food search, favorites, recents, and the food list (`foods.is_quick_food = true`). Set it only when the user explicitly asks; because a quick food is hidden from every discovery query, the call must also supply `meal_type_id` (or `meal_type`), otherwise it is rejected with a validation error. The same flag exists on `log_external_food`, which is where most provider-backed foods are logged.
 - **Returns:** a confirmation ending in `food_id`, `variant_id` (when the food has one) and `entry_id` (when the food was also logged). If the user already has a food with the same barcode, that food is reused and its IDs are returned.
 
+### `set_food_barcode`
+
+- **Description:** Sets the barcode of one of the user's own foods. Only the food's product data changes; its variants and diary history are left alone.
+- **Parameters:**
+  - `food_id` (string): UUID of the food.
+  - `barcode` (string): 8 to 14 digits. It is kept as a string so leading zeros survive.
+
+### `update_food`
+
+- **Description:** Renames one of the user's own foods or sets its brand. The food's ID, variants and diary entries stay as they are, and past diary entries keep the name they were logged with.
+- **Parameters:**
+  - `food_id` (string, optional): UUID of the food.
+  - `food_name` (string, optional): The food's current name, as an alternative to `food_id`. If more than one of the user's foods has that name, nothing changes and the matches are listed.
+  - `new_name` (string, optional): The new name.
+  - `brand` (string, optional): The new brand.
+- **Requirement:** Provide `food_id` or `food_name`, and at least one of `new_name` or `brand`. A new name that another of the user's foods already has is refused. A food the user does not own, such as a shared or public one, cannot be changed.
+
+### `update_food_variant`
+
+- **Description:** Updates the serving or nutrition of an existing variant of one of the user's own foods, without deleting the food. Use it to correct a variant or to add `caffeine_mg`, `alcohol_g` or `water_ml` to a drink. Diary entries that are already logged keep their stored nutrition unless `update_existing_entries` is `true`.
+- **Parameters:**
+  - `food_id` (string, optional): UUID of the food, from `search_food`. Its default variant is updated unless `variant_id` is given.
+  - `variant_id` (string, optional): UUID of the variant to update.
+  - `serving_size` (number, optional): The serving size the nutrition values are for.
+  - `serving_unit` (string, optional): The unit of that serving.
+  - `calories` (number, optional): Energy in kcal.
+  - `protein`, `carbs`, `fat`, `saturated_fat`, `polyunsaturated_fat`, `monounsaturated_fat`, `trans_fat`, `fiber`, `sugar` (number, optional): Grams.
+  - `cholesterol`, `sodium`, `potassium` (number, optional): Milligrams.
+  - `vitamin_a`, `vitamin_c`, `calcium`, `iron` (number, optional): Percent of the daily value.
+  - `caffeine_mg` (number, optional): Caffeine in mg per `serving_size`.
+  - `alcohol_g` (number, optional): Pure alcohol in grams per `serving_size`. Informational only; it is never added to calories.
+  - `water_ml` (number, optional): Water in ml per `serving_size`. Leave it out for a food that is logged in a volume unit, because that volume already counts as water.
+  - `gi` (string, optional, enum: "None", "Very Low", "Low", "Medium", "High", "Very High"): Glycemic index class.
+  - `update_existing_entries` (boolean, optional, default `false`): Also overwrite the active account's diary entries that were logged against this variant, on any date: the serving and nutrients, plus the parent food's name, brand and photos. A quantity is kept when the unit is unchanged. When the unit changes it is converted (g to oz) or, for units that do not convert (g to piece), the serving count is kept. An entry whose unit changes is left as it was when its quantity is unknown, or when the units do not convert and the old or new serving size is unknown. **There is no undo.**
+- **Requirement:** Provide `food_id` or `variant_id`, and at least one field to change. All numbers are 0 or more.
+
+### `set_food_notes`
+
+- **Description:** Sets or clears the markdown reference note on one of the user's own foods, for example how the user orders or prepares it, or a recipe. The note replaces any existing one, so when adding to a note, read the food first and send the merged text.
+- **Parameters:**
+  - `food_id` (string, optional): UUID of the food.
+  - `food_name` (string, optional): The food's name, as an alternative to `food_id`.
+  - `notes` (string): The markdown note, up to 4000 characters. An empty string clears the note.
+- **Requirement:** Provide `food_id` or `food_name`. A food the user does not own, such as a shared or public one, cannot be edited and returns `FORBIDDEN`.
+
+### `delete_food`
+
+- **Description:** Deletes a food and its variants from the user's food library. Logged diary entries are kept. If other accounts still use the food, it is hidden (marked as a quick food) instead of deleted, and the reply says so.
+- **Parameters:**
+  - `food_id` (string, optional): UUID of the food.
+  - `food_name` (string, optional): The food's name, as an alternative to `food_id`.
+- **Requirement:** Provide `food_id` or `food_name`. Only the user's own foods can be deleted.
+
 ### `search_meal`
 
 - **Description:** Search for existing meal templates.
@@ -167,3 +228,24 @@ The `sparky_manage_food` tool supports the following actions:
   - `meal_name` (string): The name for the new meal template.
   - `description` (string, optional): A description for the meal template.
 - **Meal Type Requirement:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.
+
+### `log_water`
+
+- **Description:** Adds a water entry to the diary for a date. The day's water total is recalculated from all of its entries.
+- **Parameters:**
+  - `amount_ml` (number): The amount of water in milliliters (0 or more).
+  - `entry_date` (string, YYYY-MM-DD): The date to log the water for.
+
+### `get_nutritional_summary`
+
+- **Description:** Returns the user's nutrition totals for each day in a date range that has entries: calories (in the user's energy unit, kcal or kJ), protein, carbs, fat, fiber, sugar and sodium, plus saturated fat, cholesterol and potassium when any of them is recorded. A day that carries a nutrition warning shows it.
+- **Parameters:**
+  - `start_date` (string, YYYY-MM-DD): The first day of the range.
+  - `end_date` (string, YYYY-MM-DD): The last day of the range.
+
+### `get_water_history`
+
+- **Description:** Returns the water the user logged on each day, oldest first, in their water display unit (ml or oz). When the _Count water from food toward your intake_ setting is on and both dates are given, water from logged foods is included, so the totals match the diary.
+- **Parameters:**
+  - `start_date` (string, YYYY-MM-DD, optional): The first day of the range.
+  - `end_date` (string, YYYY-MM-DD, optional): The last day of the range. Either date can be left out for an open-ended range; leave both out for every day with water entries.
