@@ -1,6 +1,7 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import {
   moveFoodEntryMealToMealType,
+  setFoodEntryMealTime,
   updateFoodEntryMeal,
 } from '../models/foodEntryMealRepository.js';
 import { getClient } from '../db/poolManager.js';
@@ -156,6 +157,119 @@ describe('foodEntryMealRepository.moveFoodEntryMealToMealType', () => {
 
     const calls = rawCalls();
     expect(calls[0]).toBe('BEGIN');
+    expect(calls).toContain('ROLLBACK');
+    expect(calls).not.toContain('COMMIT');
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('foodEntryMealRepository.setFoodEntryMealTime', () => {
+  let mockClient: MockDbClient;
+  const MEAL_ENTRY_ID = 'meal-entry-1';
+  const USER_ID = 'user-1';
+  const ACTOR_ID = 'actor-1';
+  const ENTRY_TIME = '08:30';
+
+  beforeEach(() => {
+    mockClient = {
+      query: vi.fn(),
+      release: vi.fn(),
+    };
+    vi.clearAllMocks();
+    vi.mocked(getClient).mockResolvedValue(mockClient);
+  });
+
+  const updateCalls = () =>
+    mockClient.query.mock.calls.filter(
+      ([sql]) => typeof sql === 'string' && sql.trim().startsWith('UPDATE')
+    );
+  const rawCalls = () =>
+    mockClient.query.mock.calls.map(([sql]) =>
+      typeof sql === 'string' ? sql.trim() : String(sql)
+    );
+
+  it('runs BEGIN → UPDATE parent → UPDATE components → COMMIT with the same time on both', async () => {
+    mockClient.query.mockImplementation((sql: string) => {
+      if (sql.trim().startsWith('UPDATE food_entry_meals')) {
+        return Promise.resolve({
+          rows: [{ id: MEAL_ENTRY_ID, entry_time: '08:30:00' }],
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    const result = await setFoodEntryMealTime(
+      MEAL_ENTRY_ID,
+      ENTRY_TIME,
+      USER_ID,
+      ACTOR_ID
+    );
+
+    expect(result).toEqual({ id: MEAL_ENTRY_ID, entry_time: '08:30:00' });
+    expect(getClient).toHaveBeenCalledWith(USER_ID, ACTOR_ID);
+    expect(rawCalls()).toEqual([
+      'BEGIN',
+      expect.stringContaining('UPDATE food_entry_meals'),
+      expect.stringContaining('UPDATE food_entries'),
+      'COMMIT',
+    ]);
+
+    // Both statements are scoped to the owner, and the components are found
+    // through the parent's id.
+    expect(updateCalls()[0][1]).toEqual([
+      ENTRY_TIME,
+      ACTOR_ID,
+      MEAL_ENTRY_ID,
+      USER_ID,
+    ]);
+    expect(updateCalls()[1][1]).toEqual([
+      ENTRY_TIME,
+      ACTOR_ID,
+      MEAL_ENTRY_ID,
+      USER_ID,
+    ]);
+    // food_entries has no updated_at column.
+    expect(String(updateCalls()[1][0])).not.toContain('updated_at');
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back and leaves the components alone when the parent is not found', async () => {
+    mockClient.query.mockResolvedValue({ rows: [] });
+
+    await expect(
+      setFoodEntryMealTime(MEAL_ENTRY_ID, ENTRY_TIME, USER_ID, ACTOR_ID)
+    ).rejects.toThrow('Food entry meal not found or not authorized to update.');
+
+    const calls = rawCalls();
+    expect(calls).toContain('ROLLBACK');
+    expect(calls).not.toContain('COMMIT');
+    expect(
+      updateCalls().filter(([sql]) =>
+        String(sql).includes('UPDATE food_entries')
+      )
+    ).toHaveLength(0);
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back when the components UPDATE fails', async () => {
+    mockClient.query.mockImplementation((sql: string) => {
+      const trimmed = sql.trim();
+      if (trimmed.startsWith('UPDATE food_entry_meals')) {
+        return Promise.resolve({
+          rows: [{ id: MEAL_ENTRY_ID, entry_time: '08:30:00' }],
+        });
+      }
+      if (trimmed.startsWith('UPDATE food_entries')) {
+        return Promise.reject(new Error('db exploded'));
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    await expect(
+      setFoodEntryMealTime(MEAL_ENTRY_ID, ENTRY_TIME, USER_ID, ACTOR_ID)
+    ).rejects.toThrow('db exploded');
+
+    const calls = rawCalls();
     expect(calls).toContain('ROLLBACK');
     expect(calls).not.toContain('COMMIT');
     expect(mockClient.release).toHaveBeenCalledTimes(1);

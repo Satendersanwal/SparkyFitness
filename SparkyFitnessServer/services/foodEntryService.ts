@@ -3,6 +3,7 @@ import foodRepository from '../models/foodRepository.js';
 import { moveDiaryEntries } from '../models/foodEntryMove.js';
 import foodEntryMealRepository, {
   type MealEntryMoveResult,
+  type MealEntryTimeResult,
 } from '../models/foodEntryMealRepository.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import mealRepository from '../models/mealRepository.js';
@@ -2764,6 +2765,32 @@ async function moveFoodEntryMealToMealType(
     throw error;
   }
 }
+
+// Metadata-only time change for a meal container and its components. Same
+// reasoning as the meal type move: a time edit must not rebuild the
+// components or rewrite their nutrition snapshots.
+async function setFoodEntryMealTime(
+  authenticatedUserId: string,
+  actingUserId: string,
+  foodEntryMealId: string,
+  entryTime: string
+): Promise<MealEntryTimeResult> {
+  try {
+    return await foodEntryMealRepository.setFoodEntryMealTime(
+      foodEntryMealId,
+      entryTime,
+      authenticatedUserId,
+      actingUserId
+    );
+  } catch (error) {
+    log(
+      'error',
+      `Error setting time ${entryTime} on food entry meal ${foodEntryMealId} for user ${authenticatedUserId}:`,
+      error
+    );
+    throw error;
+  }
+}
 async function updateFoodEntryMeal(
   authenticatedUserId: string,
   actingUserId: string,
@@ -4324,6 +4351,7 @@ export { copyAllFoodEntriesFromYesterday };
 export { getDailyNutritionSummary };
 export { createFoodEntryMeal };
 export { moveFoodEntryMealToMealType };
+export { setFoodEntryMealTime };
 export { getFoodEntryMealMeta };
 export { updateFoodEntryMeal };
 export { getFoodEntryMealWithComponents };
@@ -4352,6 +4380,7 @@ export default {
   getDailyNutritionSummary,
   createFoodEntryMeal,
   moveFoodEntryMealToMealType,
+  setFoodEntryMealTime,
   getFoodEntryMealMeta,
   updateFoodEntryMeal,
   getFoodEntryMealWithComponents,

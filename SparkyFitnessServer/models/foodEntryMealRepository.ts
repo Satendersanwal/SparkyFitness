@@ -452,6 +452,63 @@ async function moveFoodEntryMealToMealType(
     client.release();
   }
 }
+// Result of a metadata-only meal time change.
+export interface MealEntryTimeResult {
+  id: string;
+  entry_time: string;
+}
+
+// Metadata-only time change of a meal container and its component
+// food_entries, in one transaction. The components carry their own
+// entry_time (fasting and caffeine read it from food_entries), so changing
+// only the parent would leave them on the old time. Like
+// moveFoodEntryMealToMealType, this does not delete and rebuild the components.
+async function setFoodEntryMealTime(
+  foodEntryMealId: string,
+  entryTime: string,
+  userId: string,
+  updatedByUserId: string
+): Promise<MealEntryTimeResult> {
+  log(
+    'info',
+    `setFoodEntryMealTime in foodEntryMealRepository: foodEntryMealId: ${foodEntryMealId}, entryTime: ${entryTime}, userId: ${userId}`
+  );
+  const client = await getClient(userId, updatedByUserId);
+  try {
+    await client.query('BEGIN');
+    const parent = await client.query(
+      `UPDATE food_entry_meals
+       SET entry_time = $1,
+           updated_by_user_id = $2,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3 AND user_id = $4
+       RETURNING id, entry_time`,
+      [entryTime, updatedByUserId, foodEntryMealId, userId]
+    );
+    if (parent.rows.length === 0) {
+      throw new Error('Food entry meal not found or not authorized to update.');
+    }
+    await client.query(
+      `UPDATE food_entries
+       SET entry_time = $1,
+           updated_by_user_id = $2
+       WHERE food_entry_meal_id = $3 AND user_id = $4`,
+      [entryTime, updatedByUserId, foodEntryMealId, userId]
+    );
+    await client.query('COMMIT');
+    return parent.rows[0] as MealEntryTimeResult;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    log(
+      'error',
+      `Error setting time ${entryTime} on food entry meal ${foodEntryMealId} in repository:`,
+      error
+    );
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 /**
  * Replaces a logged meal's per-entry override photos.
  *
@@ -488,6 +545,7 @@ export { getFoodEntryMealsByDate };
 export { getFoodEntryMealsByDateRange };
 export { deleteFoodEntryMeal };
 export { moveFoodEntryMealToMealType };
+export { setFoodEntryMealTime };
 export default {
   setFoodEntryMealImages,
   createFoodEntryMeal,
@@ -499,6 +557,7 @@ export default {
   getFoodEntryMealsByDateRange,
   deleteFoodEntryMeal,
   moveFoodEntryMealToMealType,
+  setFoodEntryMealTime,
 };
 
 export { createFoodEntryMealWithClient, resolveMealTypeIdWithClient };

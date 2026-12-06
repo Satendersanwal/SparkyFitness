@@ -25,6 +25,7 @@ vi.mock('../models/foodEntryMealRepository.js', () => ({
     createFoodEntryMealWithClient: vi.fn(),
     updateFoodEntryMeal: vi.fn(),
     moveFoodEntryMealToMealType: vi.fn(),
+    setFoodEntryMealTime: vi.fn(),
     getFoodEntryMealById: vi.fn(),
     getFoodEntryMealComponents: vi.fn(),
   },
@@ -44,6 +45,7 @@ import {
   createFoodEntryMeal,
   getFoodEntryMealWithComponents,
   moveFoodEntryMealToMealType,
+  setFoodEntryMealTime,
   updateFoodEntryMeal,
 } from '../services/foodEntryService.js';
 import foodRepository from '../models/foodRepository.js';
@@ -453,6 +455,52 @@ describe('foodEntryMealService', () => {
       expect(foodRepository.getFoodById).not.toHaveBeenCalled();
       expect(foodRepository.getFoodVariantById).not.toHaveBeenCalled();
       expect(foodRepository.bulkCreateFoodEntries).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('setFoodEntryMealTime', () => {
+    it('sets the time on the parent and components without rebuilding them', async () => {
+      vi.mocked(foodEntryMealRepository.setFoodEntryMealTime).mockResolvedValue(
+        {
+          id: 'meal-entry-1',
+          entry_time: '08:30:00',
+        }
+      );
+
+      const result = await setFoodEntryMealTime(
+        'user-1',
+        'actor-1',
+        'meal-entry-1',
+        '08:30'
+      );
+
+      expect(result).toEqual({
+        id: 'meal-entry-1',
+        entry_time: '08:30:00',
+      });
+      expect(foodEntryMealRepository.setFoodEntryMealTime).toHaveBeenCalledWith(
+        'meal-entry-1',
+        '08:30',
+        'user-1',
+        'actor-1'
+      );
+      expect(
+        foodRepository.deleteFoodEntryComponentsByFoodEntryMealId
+      ).not.toHaveBeenCalled();
+      expect(foodRepository.bulkCreateFoodEntries).not.toHaveBeenCalled();
+    });
+
+    it('rethrows a repository failure', async () => {
+      const failure = new Error(
+        'Food entry meal not found or not authorized to update.'
+      );
+      vi.mocked(foodEntryMealRepository.setFoodEntryMealTime).mockRejectedValue(
+        failure
+      );
+
+      await expect(
+        setFoodEntryMealTime('user-1', 'user-1', 'meal-entry-1', '08:30')
+      ).rejects.toBe(failure);
     });
   });
 
