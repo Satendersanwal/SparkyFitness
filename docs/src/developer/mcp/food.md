@@ -23,6 +23,8 @@ The `sparky_manage_food` tool supports the following actions:
   - `search_type` (enum: "exact", "broad"): The type of search to perform.
   - `sort` (enum, optional): `auto` (default) lists close name matches (exact, prefix, whole word) the user logged in the window first, most logged first, then the other matches. `relevance` orders by name match only, `most_used` and `recent` by how often and how lately the user logged the food, `name` A to Z.
   - `used_only` (boolean, optional): `true` returns only foods logged in the window.
+  - `limit` (number, optional): Maximum results to return, 1-50 (default 20).
+  - `offset` (number, optional): Number of results to skip (default 0).
 - With `sort: "auto"`, when only some matches were logged, the reply starts with a line such as "3 of 12 matches were logged in the last 90 days; prefer those unless the user names another."
 - `sparky_search_foods` takes the same `sort` and `used_only` and returns `times_used` and `last_used` on every food (0 and null when not logged), plus `usage_window_days` and `used_count` (matches logged in the window) next to `total_count`.
 - An exact search with `used_only` that finds nothing says no food of that name was logged lately, instead of listing close matches.
@@ -62,18 +64,20 @@ The `sparky_manage_food` tool supports the following actions:
 
 ### `log_food`
 
-- **Description:** Logs a food item to your daily diary. Handles both existing and new food items.
+- **Description:** Logs a food item that is already in the database to your daily diary.
 - **Parameters:**
-  - `food_name` (string): The name of the food item.
-  - `food_id` (string, optional): UUID of the food item (if known).
+  - `food_name` (string, optional): The name of the food item. Required when `food_id` is omitted.
+  - `food_id` (string, optional): UUID of the food item (if known). Never a lookup result's External ID.
   - `variant_id` (string, optional): UUID of the food variant (if known).
-  - `quantity` (number): The amount consumed.
-  - `unit` (string): The unit of measurement (e.g., 'g', 'piece', 'serving').
+  - `quantity` (number, optional): The amount consumed. Defaults to 1.
+  - `unit` (string, optional): The unit of measurement (e.g., 'g', 'piece', 'serving'). Defaults to the food's serving unit.
   - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
   - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
-  - `entry_date` (string, YYYY-MM-DD): The date of the record.
+  - `entry_date` (string, YYYY-MM-DD, optional): The date of the record. Defaults to today.
+  - `entry_time` (string, optional): Time of day in 24-hour `HH:MM` format. When omitted, an entry for today gets the current time in the user's timezone, and an entry for another day gets the meal type's default time if it has one.
+  - `is_quick_food` (boolean, optional, default `false`): Quick Add, as on `create_food`. It only applies to a newly created food, so here the existing food stays in the food list and the reply says Quick Add was not applied.
 - **Meal Type Precedence:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.
-- **Special Handling for Unknown Foods:** If `food_name` is not found, the AI will be instructed to infer nutritional details and create the food via `create_food` before re-attempting to log.
+- **Unknown Foods:** `log_food` works only for foods already in the database. When no food has that exact name it logs nothing. It lists up to five close matches with their `food_id`, to confirm with the user, or, when there are none, points to `lookup_food_nutrition`. Log a provider match with `log_external_food`, and use `create_food` only when no provider has the food.
 
 ### `log_external_food`
 
@@ -190,10 +194,14 @@ The `sparky_manage_food` tool supports the following actions:
 
 ### `delete_entry`
 
-- **Description:** Deletes a specific food or meal entry from the diary.
+- **Description:** Deletes one food or meal entry from the diary. Pass `entry_id` when you have it; otherwise `food_name` is looked up in the diary for `entry_date`. A name that matches more than one entry deletes nothing and returns the candidates with their IDs.
 - **Parameters:**
-  - `entry_id` (string): UUID of the entry to delete.
-  - `entry_type` (enum: "food_entry", "food_entry_meal"): The type of entry.
+  - `entry_id` (string, optional): UUID of the entry to delete.
+  - `entry_type` (enum: "food_entry", "food_entry_meal", optional): The type of entry. Defaults to `food_entry`.
+  - `food_name` (string, optional): The entry's food name, as an alternative to `entry_id`. It finds food entries only, so use `entry_id` for a `food_entry_meal`.
+  - `entry_date` (string, YYYY-MM-DD, optional): The diary date `food_name` is looked up on. Defaults to today.
+  - `meal_type_id`, `meal_type` (string, optional): Narrow the lookup when the same food appears in several meals.
+- **Requirement:** Provide `entry_id` or `food_name`.
 
 ### `update_entry`
 
@@ -209,7 +217,7 @@ The `sparky_manage_food` tool supports the following actions:
 
 ### `copy_from_yesterday`
 
-- **Description:** Copies all food entries from a source date (defaults to yesterday) to a target date (defaults to today) for a specific meal type.
+- **Description:** Copies food entries from a source date (defaults to yesterday) to a target date (defaults to today). With a meal type only that meal is copied; without one, every meal is.
 - **Parameters:**
   - `target_date` (string, YYYY-MM-DD, optional): The date to copy entries to.
   - `source_date` (string, YYYY-MM-DD, optional): The date to copy entries from.
@@ -227,6 +235,7 @@ The `sparky_manage_food` tool supports the following actions:
   - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
   - `meal_name` (string): The name for the new meal template.
   - `description` (string, optional): A description for the meal template.
+  - `notes` (string, optional): A markdown reference note for the template, such as a recipe or preparation steps. Set it only when the user supplied one.
 - **Meal Type Requirement:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.
 
 ### `log_water`
