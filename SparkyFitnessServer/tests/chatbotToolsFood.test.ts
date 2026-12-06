@@ -45,6 +45,7 @@ vi.mock('../services/foodEntryService', () => ({
     updateFoodEntry: vi.fn(),
     updateFoodEntryMeal: vi.fn(),
     moveFoodEntryMealToMealType: vi.fn(),
+    setFoodEntryMealTime: vi.fn(),
     getFoodEntryMealMeta: vi.fn(),
     getFoodEntryMealWithComponents: vi.fn(),
     copyFoodEntries: vi.fn(),
@@ -5392,6 +5393,91 @@ describe('update_entry', () => {
     );
   });
 
+  it('changes only the time of a food entry', async () => {
+    vi.mocked(foodEntryService.updateFoodEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'update_entry',
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry',
+        entry_time: '08:30',
+      },
+      opts
+    );
+
+    expect(result).toBe('✅ Entry updated: time to 08:30.');
+    expect(foodEntryService.updateFoodEntry).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      { quantity: undefined, unit: undefined, entry_time: '08:30' },
+      { preserveSnapshot: true }
+    );
+  });
+
+  it('reports the time next to a quantity and unit change', async () => {
+    vi.mocked(foodEntryService.updateFoodEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'update_entry',
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry',
+        quantity: 3,
+        unit: 'serving',
+        entry_time: '19:45',
+      },
+      opts
+    );
+
+    expect(result).toBe(
+      '✅ Entry updated: quantity to 300, unit to g, time to 19:45.'
+    );
+    expect(foodEntryService.updateFoodEntry).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      { quantity: 300, unit: 'g', entry_time: '19:45' },
+      { preserveSnapshot: true }
+    );
+  });
+
+  it('names entry_time among the fields update_entry needs one of', async () => {
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'update_entry',
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry',
+      },
+      opts
+    );
+
+    expect(result).toContain(
+      'update_entry requires quantity, unit, entry_time, meal_type_id, or meal_type'
+    );
+    expect(foodEntryService.updateFoodEntry).not.toHaveBeenCalled();
+  });
+
+  it('rejects an entry_time that is not HH:MM', async () => {
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'update_entry',
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry',
+        entry_time: '8.30pm',
+      },
+      opts
+    );
+
+    expect(result).toContain('Entry time must be in 24-hour HH:MM format.');
+    expect(foodEntryService.updateFoodEntry).not.toHaveBeenCalled();
+  });
+
   it('resolves a unique food_name and moves the entry to another meal without an entry_id', async () => {
     vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
       {
@@ -5782,6 +5868,174 @@ describe('update_entry', () => {
     expect(result).not.toContain('meal type');
     expect(foodEntryService.updateFoodEntryMeal).toHaveBeenCalled();
     expect(foodEntryService.moveFoodEntryMealToMealType).not.toHaveBeenCalled();
+  });
+
+  // A time change on a meal container must also reach its component
+  // food_entries (fasting and caffeine read their entry_time), without the
+  // delete-and-rebuild path.
+  it('changes only the time of a meal entry without rebuilding its components', async () => {
+    vi.mocked(foodEntryService.getFoodEntryMealMeta).mockResolvedValue({
+      id: ENTRY_ID,
+      quantity: 1,
+      unit: 'serving',
+      meal_type_id: null,
+    });
+    vi.mocked(foodEntryService.setFoodEntryMealTime).mockResolvedValue({
+      id: ENTRY_ID,
+      entry_time: '08:30:00',
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'update_entry',
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry_meal',
+        entry_time: '08:30',
+      },
+      opts
+    );
+
+    expect(result).toBe('✅ Entry updated: time to 08:30.');
+    expect(foodEntryService.setFoodEntryMealTime).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      '08:30'
+    );
+    expect(foodEntryService.moveFoodEntryMealToMealType).not.toHaveBeenCalled();
+    expect(foodEntryService.updateFoodEntryMeal).not.toHaveBeenCalled();
+    expect(
+      foodEntryService.getFoodEntryMealWithComponents
+    ).not.toHaveBeenCalled();
+  });
+
+  it('moves a meal entry to another meal type and sets its time in one call', async () => {
+    vi.mocked(mealTypeRepository.getMealTypeById).mockResolvedValue({
+      id: MEAL_TYPE_ID,
+      name: 'Second breakfast',
+    });
+    vi.mocked(foodEntryService.getFoodEntryMealMeta).mockResolvedValue({
+      id: ENTRY_ID,
+      quantity: 1,
+      unit: 'serving',
+      meal_type_id: null,
+    });
+    vi.mocked(foodEntryService.moveFoodEntryMealToMealType).mockResolvedValue({
+      id: ENTRY_ID,
+      meal_type_id: MEAL_TYPE_ID,
+    });
+    vi.mocked(foodEntryService.setFoodEntryMealTime).mockResolvedValue({
+      id: ENTRY_ID,
+      entry_time: '10:15:00',
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'update_entry',
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry_meal',
+        meal_type_id: MEAL_TYPE_ID,
+        entry_time: '10:15',
+      },
+      opts
+    );
+
+    expect(result).toBe(
+      '✅ Entry updated: meal type to Second breakfast, time to 10:15.'
+    );
+    expect(foodEntryService.moveFoodEntryMealToMealType).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      MEAL_TYPE_ID
+    );
+    expect(foodEntryService.setFoodEntryMealTime).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      '10:15'
+    );
+    expect(foodEntryService.updateFoodEntryMeal).not.toHaveBeenCalled();
+  });
+
+  // The rebuild already recreates the components from the saved meal, so the
+  // new time rides along with it instead of a second write.
+  it('passes the time through the rebuild when the quantity also changes', async () => {
+    vi.mocked(foodEntryService.getFoodEntryMealMeta).mockResolvedValue({
+      id: ENTRY_ID,
+      quantity: 1,
+      unit: 'serving',
+      meal_type_id: null,
+    });
+    const componentFoods = [
+      { food_id: FOOD_ID, variant_id: VARIANT_ID, quantity: 100, unit: 'g' },
+    ];
+    vi.mocked(
+      foodEntryService.getFoodEntryMealWithComponents
+    ).mockResolvedValue({
+      id: ENTRY_ID,
+      meal_template_id: MEAL_ID,
+      entry_date: new Date(2026, 5, 10),
+      quantity: 1,
+      unit: 'serving',
+      foods: componentFoods,
+    });
+    vi.mocked(foodEntryService.updateFoodEntryMeal).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'update_entry',
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry_meal',
+        quantity: 2,
+        entry_time: '08:30',
+      },
+      opts
+    );
+
+    expect(result).toBe('✅ Entry updated: quantity to 2, time to 08:30.');
+    expect(foodEntryService.updateFoodEntryMeal).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      {
+        meal_template_id: MEAL_ID,
+        entry_date: '2026-06-10',
+        quantity: 2,
+        unit: 'serving',
+        entry_time: '08:30',
+        foods: componentFoods,
+      }
+    );
+    expect(foodEntryService.setFoodEntryMealTime).not.toHaveBeenCalled();
+  });
+
+  it('maps a meal that disappears while its time is being set to NOT_FOUND', async () => {
+    vi.mocked(foodEntryService.getFoodEntryMealMeta).mockResolvedValue({
+      id: ENTRY_ID,
+      quantity: 1,
+      unit: 'serving',
+      meal_type_id: null,
+    });
+    vi.mocked(foodEntryService.setFoodEntryMealTime).mockRejectedValue(
+      new Error('Food entry meal not found or not authorized to update.')
+    );
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'update_entry',
+        entry_id: ENTRY_ID,
+        entry_type: 'food_entry_meal',
+        entry_time: '08:30',
+      },
+      opts
+    );
+
+    expect(result).toBe(
+      `Error [NOT_FOUND]: Entry with ID '${ENTRY_ID}' not found.\n\nSuggestion: Check the ID and try again.`
+    );
   });
 
   it('maps a missing meal entry to NOT_FOUND', async () => {

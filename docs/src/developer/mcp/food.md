@@ -136,15 +136,16 @@ The `sparky_manage_food` tool supports the following actions:
 
 ### `update_entry`
 
-- **Description:** Updates the quantity, unit, or meal type of an existing food or meal entry.
+- **Description:** Updates the quantity, unit, time, or meal type of an existing food or meal entry.
 - **Parameters:**
   - `entry_id` (string): UUID of the entry to update.
   - `entry_type` (enum: "food_entry", "food_entry_meal"): The type of entry.
   - `quantity` (number, optional): The new amount.
   - `unit` (string, optional): The new unit of measurement.
+  - `entry_time` (string, optional): The new time of day in 24-hour `HH:MM` format. For a meal entry the time also applies to the foods in it.
   - `meal_type_id` (string, optional): UUID of the new built-in or custom meal type.
   - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
-- **Requirement:** Provide at least one mutable field (`quantity`, `unit`, `meal_type_id`, or `meal_type`). When both meal type selectors are supplied, `meal_type_id` takes precedence.
+- **Requirement:** Provide at least one mutable field (`quantity`, `unit`, `entry_time`, `meal_type_id`, or `meal_type`). When both meal type selectors are supplied, `meal_type_id` takes precedence.
 
 ### `copy_from_yesterday`
 

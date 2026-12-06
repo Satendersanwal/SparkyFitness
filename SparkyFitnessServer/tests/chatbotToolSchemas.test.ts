@@ -766,6 +766,36 @@ describe('strict discriminated-union validation schemas', () => {
     ).toBe(false);
   });
 
+  it('manageFoodSchema accepts entry_time on update_entry, alone or with other changes', () => {
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'update_entry',
+        entry_id: '33333333-3333-4333-8333-333333333333',
+        entry_time: '08:30',
+      }).success
+    ).toBe(true);
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'update_entry',
+        food_name: 'Oatmeal',
+        entry_time: '19:45:00',
+        meal_type: 'dinner',
+      }).success
+    ).toBe(true);
+  });
+
+  it('manageFoodSchema rejects a malformed entry_time on update_entry', () => {
+    for (const entry_time of ['8:30', '24:00', '12:60', 'noon']) {
+      expect(
+        manageFoodSchema.safeParse({
+          action: 'update_entry',
+          entry_id: '33333333-3333-4333-8333-333333333333',
+          entry_time,
+        }).success
+      ).toBe(false);
+    }
+  });
+
   it('manageFoodSchema keeps meal_type as a built-in enum fallback (custom types go through meal_type_id)', () => {
     // The legacy fallback accepts only the built-in slots...
     expect(

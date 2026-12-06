@@ -567,6 +567,7 @@ const updateEntrySchema = z
       .max(50)
       .optional()
       .describe('New unit of measurement'),
+    entry_time: optionalEntryTimeSchema,
     meal_type: mealTypeEnum
       .optional()
       .describe(
